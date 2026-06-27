@@ -7,6 +7,7 @@ class Chat {
         this.isConnected = false;
         this.reconnectAttempts = 0;
         this.maxReconnectAttempts = 5;
+        this.reconnectTimeout = null;
     }
 
     init() {
@@ -25,7 +26,7 @@ class Chat {
                 <button id="login-btn">Войти</button>
             </div>
         `;
-        document.body.appendChild(modal);
+        document.body.append(modal);
 
         const input = modal.querySelector('#username-input');
         const btn = modal.querySelector('#login-btn');
@@ -60,6 +61,10 @@ class Chat {
             console.log('WebSocket connected');
             this.isConnected = true;
             this.reconnectAttempts = 0;
+            if (this.reconnectTimeout) {
+                clearTimeout(this.reconnectTimeout);
+                this.reconnectTimeout = null;
+            }
 
             // Отправляем регистрацию
             const registerMessage = JSON.stringify({
@@ -78,6 +83,19 @@ class Chat {
                 this.handleMessage(data);
             } catch (e) {
                 console.error('Error parsing message:', e);
+            }
+        };
+
+        this.socket.onclose = (event) => {
+            console.log('WebSocket closed:', event.code, event.reason);
+            this.isConnected = false;
+            this.handleDisconnect();
+        };
+
+        this.socket.onerror = (error) => {
+            console.error('WebSocket error:', error);
+            if (errorElement) {
+                errorElement.textContent = 'Ошибка подключения к серверу';
             }
         };
     }
@@ -108,14 +126,11 @@ class Chat {
     }
 
     handleRegistrationSuccess(data) {
-        // Закрываем модальное окно
         const modal = document.getElementById('login-modal');
         if (modal) modal.remove();
 
-        // Создаём интерфейс чата
         this.createChatInterface();
 
-        // Добавляем себя в список пользователей
         this.users.set(data.user.id, {
             id: data.user.id,
             name: this.currentUser,
@@ -154,7 +169,7 @@ class Chat {
     handleUserLeft(data) {
         const user = this.users.get(data.userId);
         if (user) {
-            user.online = false;
+            this.users.delete(data.userId);
             this.updateUserList();
             this.addSystemMessage(`${user.name} покинул чат`);
         }
@@ -192,9 +207,8 @@ class Chat {
                 </div>
             </div>
         `;
-        document.getElementById('app').appendChild(container);
+        document.getElementById('app').append(container);
 
-        // Обработчики отправки сообщений
         const input = document.getElementById('message-input');
         const sendBtn = document.getElementById('send-btn');
 
@@ -234,7 +248,7 @@ class Chat {
             <div class="message-time">${time}</div>
         `;
 
-        container.appendChild(messageEl);
+        container.append(messageEl);
         container.scrollTop = container.scrollHeight;
     }
 
@@ -245,7 +259,7 @@ class Chat {
         const msgEl = document.createElement('div');
         msgEl.className = 'system-message';
         msgEl.textContent = text;
-        container.appendChild(msgEl);
+        container.append(msgEl);
         container.scrollTop = container.scrollHeight;
     }
 
@@ -262,15 +276,19 @@ class Chat {
             const item = document.createElement('div');
             item.className = `user-item online${id === currentUserId ? ' current-user' : ''}`;
             item.textContent = user.name;
-            container.appendChild(item);
+            container.append(item);
         }
     }
 
     handleDisconnect() {
+        if (this.reconnectTimeout) {
+            clearTimeout(this.reconnectTimeout);
+        }
+
         this.reconnectAttempts++;
         if (this.reconnectAttempts <= this.maxReconnectAttempts) {
             this.addSystemMessage(`Попытка переподключения (${this.reconnectAttempts}/${this.maxReconnectAttempts})...`);
-            setTimeout(() => {
+            this.reconnectTimeout = setTimeout(() => {
                 if (this.currentUser) {
                     this.connect(this.currentUser);
                 }
